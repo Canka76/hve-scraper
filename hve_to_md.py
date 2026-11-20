@@ -208,6 +208,57 @@ def build_markdown(data: dict, lang: str) -> tuple[str, str, list[str]]:
 
     return safe_filename(title), "\n".join(lines) + "\n", warnings
 
+def download_one(client: HveClient, slug: str, save_root: Path) -> tuple[int, list[str]]:
+    """Fetch one training and write EN+TR files. Returns (section_count, warnings)."""
+    referer = f"{BASE}/trainings/{slug}/sections/1"
+    data    = client.get(f"/contents/{slug}", referer=referer)
+    all_warns = []
+    for lang, cfg in LANGS.items():
+        folder = save_root / f"_{cfg['folder']}"
+        folder.mkdir(parents=True, exist_ok=True)
+        fname, md, warns = build_markdown(data, lang)
+        (folder / f"{fname}.md").write_text(md, encoding="utf-8")
+        all_warns.extend(warns)
+    mat = sum(1 for s in data.get("sections", []) if s.get("kind") != "assessment")
+    return mat, all_warns
+
+def download_all(client: HveClient, save_root: Path):
+    """Fetch the full catalogue and download every accessible training."""
+    print("  Fetching your training catalogue …\n")
+    cat  = client.get("/contents?type=edu", referer=f"{BASE}/trainings")
+    rows = cat.get("rows", [])
+    if not rows:
+        sys.exit("No trainings found in your account.")
+
+    print(f"  Found {len(rows)} trainings:\n")
+    for row in rows:
+        t = row.get("title", {})
+        print(f"    • {t.get('en') or t.get('tr', row['id'])}")
+
+    hr()
+    ok, fail = [], []
+    for row in rows:
+        slug = row["id"]
+        t    = row.get("title", {})
+        name = t.get("en") or t.get("tr", slug)
+        try:
+            mat, warns = download_one(client, slug, save_root)
+            print(f"  ✓  {name}  ({mat} sections)")
+            for w in warns:
+                print(f"       {w}")
+            ok.append(name)
+        except Exception as e:
+            print(f"  ✗  {name}  — {e}")
+            fail.append(name)
+
+    hr()
+    print(f"\n  Done. {len(ok)}/{len(rows)} downloaded.")
+    if fail:
+        for f in fail:
+            print(f"    ✗ {f}")
+    print(f"\n  EN: {save_root / '_EN'}")
+    print(f"  TR: {save_root / '_TR'}\n")
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def main():
@@ -215,81 +266,54 @@ def main():
     print("  Hackviser → Markdown  ".center(55, "─"))
     print()
 
-    # 1. URL
-    url = sys.argv[1].strip() if len(sys.argv) > 1 else ""
-    if not url:
-        print("  Paste the training URL (any page of it):")
-        url = input("  > ").strip()
-    if not url:
-        sys.exit("No URL provided.")
+    # Detect --all flag
+    args = sys.argv[1:]
+    all_mode = "--all" in args
+    url_arg  = next((a for a in args if not a.startswith("--")), "")
 
-    slug = slug_from_url(url)
-    if not slug:
-        sys.exit(f"Couldn't find a training slug in: {url}")
-
-    # 2. Save location
-    print(f"\n  Training ID : {slug}")
-    print(f"  Default save : {SCRIPT_DIR / 'downloads'}")
-    print("  Press Enter to use default, or type a folder path:")
-    dest_input = input("  > ").strip()
-    save_root = Path(dest_input) if dest_input else SCRIPT_DIR / "downloads"
-
-    # 3. Cookie
+    # Cookie
     cookie = load_cookie()
     if not cookie:
         cookie = ask_for_cookie("No saved cookie found.")
 
-    # 4. Fetch with auto-retry on expired cookie
-    referer = f"{BASE}/trainings/{slug}/sections/1"
+    # Save location (ask once, before downloading)
+    print(f"  Default save : {SCRIPT_DIR / 'downloads'}")
+    print("  Press Enter to use default, or type a folder path:")
+    dest_input = input("  > ").strip()
+    save_root  = Path(dest_input) if dest_input else SCRIPT_DIR / "downloads"
+    print()
+
+    # Authenticate (with one retry on expired cookie)
     for attempt in range(2):
         try:
             client = HveClient(cookie)
-            print(f"\n  Fetching content …")
-            data = client.get(f"/contents/{slug}", referer=referer)
+            if all_mode:
+                download_all(client, save_root)
+            else:
+                # Single training mode
+                url = url_arg
+                if not url:
+                    print("  Paste the training URL (any page of it):")
+                    url = input("  > ").strip()
+                if not url:
+                    sys.exit("No URL provided.")
+                slug = slug_from_url(url)
+                if not slug:
+                    sys.exit(f"Couldn't find a training slug in: {url}")
+                print(f"  Training ID : {slug}\n")
+                mat, warns = download_one(client, slug, save_root)
+                hr()
+                print(f"\n  ✓  {slug}  ({mat} sections)")
+                for w in warns:
+                    print(f"     {w}")
+                print(f"\n  EN: {save_root / '_EN'}")
+                print(f"  TR: {save_root / '_TR'}\n")
             break
         except PermissionError:
             if attempt == 0:
                 cookie = ask_for_cookie("Your session cookie has expired.")
             else:
                 sys.exit("Authentication failed. Check your cookie and try again.")
-
-    # 5. Summary
-    all_sections  = data.get("sections", [])
-    material      = [s for s in all_sections if s.get("kind") != "assessment"]
-    exam_count    = len(all_sections) - len(material)
-
-    print(f"\n  Found {len(all_sections)} sections "
-          f"({len(material)} material" + (f", {exam_count} exam — skipped" if exam_count else "") + "):\n")
-    for i, s in enumerate(all_sections):
-        tag = "  [exam — skipped]" if s.get("kind") == "assessment" else ""
-        en_body = (s.get("body") or {}).get("en", "")
-        tr_body = (s.get("body") or {}).get("tr", "")
-        lang_tag = ""
-        if s.get("kind") != "assessment":
-            has_en = "EN" if en_body else "  "
-            has_tr = "TR" if tr_body else "  "
-            lang_tag = f"  [{has_en}+{has_tr}]"
-        print(f"    {i+1:2}. {(s.get('title') or {}).get('en') or (s.get('title') or {}).get('tr','?')}{lang_tag}{tag}")
-
-    # 6. Write EN + TR
-    hr()
-    written = []
-    for lang, cfg in LANGS.items():
-        folder = save_root / f"_{cfg['folder']}"
-        folder.mkdir(parents=True, exist_ok=True)
-        fname, md, warns = build_markdown(data, lang)
-        out = folder / f"{fname}.md"
-        out.write_text(md, encoding="utf-8")
-        size_kb = out.stat().st_size / 1024
-        written.append((cfg["label"], out, size_kb, warns))
-
-    print()
-    for label, path, size_kb, warns in written:
-        print(f"  ✓  {label:8}  →  {path.name}  ({size_kb:.1f} KB)")
-        print(f"             {path}")
-        for w in warns:
-            print(f"             {w}")
-    print()
 
 if __name__ == "__main__":
     main()
