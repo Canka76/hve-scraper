@@ -1,0 +1,5 @@
+hve_cookies.txt
+downloads/
+app.js
+*.pyc
+__pycache__/
