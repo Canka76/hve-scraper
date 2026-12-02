@@ -3,3 +3,8 @@ downloads/
 app.js
 *.pyc
 __pycache__/
+.env
+.venv/
+venv/
+/cryptology-fundamentals.md
+/test-verify.md
