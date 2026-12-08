@@ -79,9 +79,11 @@ def ask_for_cookie(reason: str = "") -> str:
     print("    2. Press F12  →  Network tab")
     print("    3. Refresh the page")
     print("    4. Click any request to atolye.sibervatan.org")
-    print("    5. Copy the full  Cookie:  line from Request Headers")
+    print("    5. Request Headers  →  find the  Cookie:  row")
+    print("    6. Copy only the value (the part after  Cookie: )")
+    print("       It looks like:  name1=val1; name2=val2; name3=val3; ...")
     print()
-    print("  Paste it here and press Enter:")
+    print("  Paste the value here and press Enter:")
     cookie = input("  > ").strip()
     if cookie.lower().startswith("cookie:"):
         cookie = cookie[7:].strip()
