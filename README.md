@@ -77,7 +77,16 @@ Bir dilde içerik yoksa diğer dil yedek olarak kullanılır ve ekranda uyarı g
 2. F12 → **Network** sekmesi
 3. Sayfayı yenile
 4. `atolye.sibervatan.org` adresine giden herhangi bir isteğe tıkla
-5. **Request Headers** altındaki `Cookie:` satırının tamamını kopyalayıp araca yapıştır
+5. **Request Headers** altındaki `Cookie:` satırına tıkla
+6. Sağ taraftaki değerin tamamını seç ve kopyala
+
+Kopyaladığın şey şuna benzer görünmeli — noktalı virgülle ayrılmış `anahtar=değer` çiftleri:
+
+```
+isim1=deger1; isim2=deger2; isim3=deger3; ...
+```
+
+Sadece bu değeri yapıştır; `Cookie:` prefix'ini **yazma**.
 
 Çerez, script'in yanındaki `hve_cookies.txt` dosyasına **düz metin** olarak kaydedilir ve sonraki çalıştırmalarda tekrar sorulmaz.
 
